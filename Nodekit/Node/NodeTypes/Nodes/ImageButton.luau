@@ -8,6 +8,7 @@ const VirtualFlexItem = require("../Virtuals/FlexItem")
 const VirtualGradient = require("../Virtuals/Gradient")
 const VirtualSizeConstraint = require("../Virtuals/SizeConstraint")
 const VirtualStroke = require("../Virtuals/Stroke")
+const VirtualParticleEmitter = require("../Virtuals/ParticleEmitter")
 
 const onPointerEvent = require("../Funcs/onPointerEvent")
 
@@ -228,5 +229,8 @@ ImageButton.funcs = {
 		safeCall(self, "onClicked")
 	end,
 }
+
+VirtualStroke.addTo(ImageButton)
+VirtualParticleEmitter.addTo(ImageButton)
 
 return ImageButton

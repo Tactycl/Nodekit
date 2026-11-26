@@ -3,7 +3,8 @@
 type DefaultEventTypes = 
 	"PointerMoved" | "PointerLeave" | "PointerEnter" | "PointerMoved" | "PointerWheel" |
 	"PointerBegan" | "PointerChanged" | "PointerEnded" | "PointerClick" |
-	"InputBegan" | "InputChanged" | "InputEnded"
+	"InputBegan" | "InputChanged" | "InputEnded" |
+	"NavigationSelected" | "NavigationDeselected"
 
 export type EventType = DefaultEventTypes | string
 export type EventPayload = {[any]: any}

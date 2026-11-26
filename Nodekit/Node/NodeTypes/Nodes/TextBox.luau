@@ -9,6 +9,7 @@ const VirtualFlexItem = require("../Virtuals/FlexItem")
 const VirtualGradient = require("../Virtuals/Gradient")
 const VirtualSizeConstraint = require("../Virtuals/SizeConstraint")
 const VirtualStroke = require("../Virtuals/Stroke")
+const VirtualParticleEmitter = require("../Virtuals/ParticleEmitter")
 
 const onPointerEvent = require("../Funcs/onPointerEvent")
 const onAbsoluteSizeChanged = require("../Funcs/onAbsoluteSizeChanged")
@@ -283,5 +284,8 @@ TextBox.funcs = {
 		return inst and inst:IsFocused() == true
 	end,
 }
+
+VirtualStroke.addTo(TextBox)
+VirtualParticleEmitter.addTo(TextBox)
 
 return TextBox

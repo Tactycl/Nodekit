@@ -5,6 +5,7 @@ const Node = require("@self/Node")
 const Event = require("@self/Event")
 const EventDispatcher = require("@self/EventDispatcher")
 const Transition = require("@self/Transition")
+const Controller = require("@self/Controller")
 
 -- Forward types
 export type TweenEasingStyle = Node.TweenEasingStyle
@@ -21,4 +22,5 @@ return {
 	Event = Event,
 	EventDispatcher = EventDispatcher,
 	Transition = Transition,
+	Controller = Controller,
 }

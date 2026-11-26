@@ -61,6 +61,11 @@ function Action.delay(node, t)
 
 	function inst:cancel()
 		self._rec.cancelled = true
+		local thread = self._thread
+		self._thread = nil
+		if thread and thread ~= coroutine.running() then
+			task.cancel(thread)
+		end
 		untrack(self)
 		return self
 	end
@@ -76,7 +81,12 @@ function Action.delay(node, t)
 			return self
 		end
 
-		task.delay(dt, function()
+		if self._rec.cancelled then
+			return self
+		end
+
+		self._thread = task.delay(dt, function()
+			self._thread = nil
 			if self._rec.cancelled then
 				return
 			end

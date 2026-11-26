@@ -8,6 +8,7 @@ const VirtualSizeConstraint = require("../Virtuals/SizeConstraint")
 const VirtualListLayout = require("../Virtuals/ListLayout")
 const VirtualGridLayout = require("../Virtuals/GridLayout")
 const VirtualStroke = require("../Virtuals/Stroke")
+const VirtualParticleEmitter = require("../Virtuals/ParticleEmitter")
 
 const onPointerEvent = require("../Funcs/onPointerEvent")
 
@@ -17,6 +18,7 @@ ScrollingFrame.rblxClass = "ScrollingFrame"
 ScrollingFrame.initParams = {}
 
 ScrollingFrame.create = function(self)
+	self._instance.Selectable = true
 	self._instance.BackgroundColor3 = Color3.new(1, 1, 1)
 	self._instance.BorderSizePixel = 0
 	self._instance.BorderColor3 = Color3.new(0, 0, 0)
@@ -261,5 +263,8 @@ ScrollingFrame.properties = {
 ScrollingFrame.funcs = {
 	_onPointerEvent = onPointerEvent,
 }
+
+VirtualStroke.addTo(ScrollingFrame)
+VirtualParticleEmitter.addTo(ScrollingFrame)
 
 return ScrollingFrame

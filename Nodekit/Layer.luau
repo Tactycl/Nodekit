@@ -3,6 +3,7 @@ const RunService = game:GetService("RunService")
 const safeCall = require("./util/safeCall")
 
 const Node = require("./Node")
+const NodeRegistry = require("./Node/NodeRegistry")
 
 local Layer = Node:inherit()
 Layer._BASE_TYPE = "Layer"
@@ -52,6 +53,7 @@ end
 
 function Layer:setEventEnabled(enabled: boolean)
 	self._eventsEnabled = enabled and true or false
+	NodeRegistry.invalidateNavigation()
 	return self
 end
 
@@ -61,6 +63,7 @@ end
 
 function Layer:setBlocksEventsBelow(blocks: boolean)
 	self._blocksEventsBelow = blocks and true or false
+	NodeRegistry.invalidateNavigation()
 	return self
 end
 
@@ -206,6 +209,7 @@ function Layer:_dispatchEvent(event)
 		safeCall(self, "onEvent", event)
 	end
 	if self._blocksEventsBelow then
+		if not event._isConsumed then event._blockedByLayer = true end
 		event:consume()
 	end
 end

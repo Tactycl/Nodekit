@@ -8,6 +8,7 @@ const VirtualSizeConstraint = require("../Virtuals/SizeConstraint")
 const VirtualListLayout = require("../Virtuals/ListLayout")
 const VirtualGridLayout = require("../Virtuals/GridLayout")
 const VirtualStroke = require("../Virtuals/Stroke")
+const VirtualParticleEmitter = require("../Virtuals/ParticleEmitter")
 
 const onPointerEvent = require("../Funcs/onPointerEvent")
 
@@ -225,5 +226,8 @@ CanvasGroup.properties = {
 CanvasGroup.funcs = {
 	_onPointerEvent = onPointerEvent,
 }
+
+VirtualStroke.addTo(CanvasGroup)
+VirtualParticleEmitter.addTo(CanvasGroup)
 
 return CanvasGroup

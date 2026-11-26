@@ -18,6 +18,14 @@ const ZINDEX_ORDERING_PRIORITY = {
 	"Scene",
 }
 
+const GUI_REFERENCE_PROPERTIES = {
+	NextSelectionDown = true,
+	NextSelectionLeft = true,
+	NextSelectionRight = true,
+	NextSelectionUp = true,
+	SelectionImageObject = true,
+}
+
 -- Forward types
 export type TweenEasingStyle = Tween.EasingStyle
 
@@ -25,7 +33,7 @@ local function getName(self)
 	local rblxInstance = self._instance
 	local types = table.concat(self._types, "::")
 	local id = self._id
-	local order = rblxInstance:IsA("GuiObject") and rblxInstance.LayoutOrder or "0"
+	local order = self._isGuiObject and (self._normalizedGuiOrder or rblxInstance.LayoutOrder) or "0"
 	local childrenCount = #self._children
 
 	local name = id ~= nil and `{types} "{id}"` or types
@@ -47,6 +55,44 @@ local function markRenderDirty(node)
 	end
 end
 
+local function adjustEventHitSubtreeCount(node, delta)
+	if delta == 0 then
+		return
+	end
+
+	while node do
+		node._eventHitSubtreeCount = (node._eventHitSubtreeCount or 0) + delta
+		node = node._parent
+	end
+end
+
+local function clearScrollVisibilityCull(node)
+	if node._scrollVisibilityCulled ~= true then
+		return
+	end
+
+	node._scrollVisibilityCulled = false
+	node._visibilityCulled = false
+	local effectiveVisible = node._requestedVisible == true
+	if node._eventVisible ~= effectiveVisible then
+		node._eventVisible = effectiveVisible
+		node._pendingInternalVisible = effectiveVisible
+		node._instance.Visible = effectiveVisible
+	end
+end
+
+local function notifyLogicalVisibleChanged(node, value)
+	local parent = node._parent
+	if parent and parent._cullChildren then
+		parent:_onChildVisibilityChanged(node)
+	end
+
+	safeCall(node, "onChanged", "Visible", value)
+	safeCall(node, "onVisibleChanged", value)
+	safeCall(node, "_onChanged", "Visible", value)
+	safeCall(node, "_onVisibleChanged", value)
+end
+
 local function normalizeGuiSiblingOrder(parentNode)
 	if not parentNode then
 		return
@@ -57,10 +103,11 @@ local function normalizeGuiSiblingOrder(parentNode)
 		for _, childNode in parentNode._children do
 			if childNode._BASE_TYPE == baseType then
 				local inst = childNode._instance
-				if inst and inst:IsA("GuiObject") then
-					if inst.ZIndex ~= z or inst.LayoutOrder ~= z then
+				if inst and childNode._isGuiObject then
+					if childNode._normalizedGuiOrder ~= z then
 						inst.ZIndex = z
 						inst.LayoutOrder = z
+						childNode._normalizedGuiOrder = z
 						updateInstanceName(childNode)
 					end
 					z += 1
@@ -85,15 +132,13 @@ local function rebuildRenderList(self)
 		return
 	end
 
-	for i = #ZINDEX_ORDERING_PRIORITY, 1, -1 do
+	for i = 1, #ZINDEX_ORDERING_PRIORITY do
 		local baseType = ZINDEX_ORDERING_PRIORITY[i]
 
-		for j = 1, #children do
+		for j = #children, 1, -1 do
 			local child = children[j]
-			if child._BASE_TYPE == baseType then
-				if child._instance and child._instance:IsA("GuiObject") then
-					table.insert(list, 1, child)
-				end
+			if child._BASE_TYPE == baseType and child._instance and child._isGuiObject then
+				list[#list + 1] = child
 			end
 		end
 	end
@@ -119,6 +164,8 @@ local function detachFromOldParent(childNode)
 		return nil
 	end
 
+	clearScrollVisibilityCull(childNode)
+
 	for i, c in oldParent._children do
 		if c == childNode then
 			table.remove(oldParent._children, i)
@@ -126,12 +173,17 @@ local function detachFromOldParent(childNode)
 		end
 	end
 
+	adjustEventHitSubtreeCount(oldParent, -(childNode._eventHitSubtreeCount or 0))
 	childNode._parent = nil
 	childNode._instance.Parent = nil
+	NodeRegistry.invalidateNavigation()
 
 	normalizeGuiSiblingOrder(oldParent)
 	updateInstanceName(oldParent)
 	safeCall(oldParent, "onChildRemoved", childNode)
+	if oldParent._cullChildren then
+		oldParent:_onChildRemoved(childNode)
+	end
 
 	return oldParent
 end
@@ -139,6 +191,7 @@ end
 local function attachToParent(childNode, parentNode, zIndex: number?)
 	childNode._parent = parentNode
 	childNode._instance.Parent = parentNode._instance
+	NodeRegistry.invalidateNavigation()
 
 	if zIndex == nil then
 		table.insert(parentNode._children, childNode)
@@ -148,12 +201,19 @@ local function attachToParent(childNode, parentNode, zIndex: number?)
 		table.insert(parentNode._children, idx, childNode)
 	end
 
+	adjustEventHitSubtreeCount(parentNode, childNode._eventHitSubtreeCount or 0)
 	normalizeGuiSiblingOrder(parentNode)
 	updateInstanceName(parentNode)
 	safeCall(parentNode, "onChildAdded", childNode)
+	if parentNode._cullChildren then
+		parentNode:_onChildAdded(childNode)
+	end
 
 	local function walk(node)
 		safeCall(node, "onAncestryChanged")
+		if node._cullChildren then
+			node:_onAncestryChanged()
+		end
 		for _, child in node._children do
 			walk(child)
 		end
@@ -206,15 +266,66 @@ function Node:_resolveIndex(key, visited)
 	if prefix == "set" then
 		if self._metaWriteable[propName] then
 			return function(self, v)
+				if GUI_REFERENCE_PROPERTIES[propName] then
+					local node = type(v) == "table" and v._instance and v or nil
+					local instance = node and node._instance or v
+					assert(instance == nil or typeof(instance) == "Instance" and instance:IsA("GuiObject"),
+						`NodeKit: set{propName} expected a GUI Node or nil`)
+					self._instance[propName] = instance
+					self._guiReferenceNodes = self._guiReferenceNodes or {}
+					self._guiReferenceNodes[propName] = node
+					return self
+				end
 				local expectedType = typeof(self._instance[propName])
 				local receivedType = typeof(v)
 
-				assert(
-					expectedType == receivedType,
-					`NodeKit: set{propName} expected {expectedType}, received {receivedType}`
-				)
+				-- Build the message only on failure; assert would format it on every call.
+				if expectedType ~= receivedType then
+					error(`NodeKit: set{propName} expected {expectedType}, received {receivedType}`)
+				end
 
-				self._instance[propName] = v
+				if propName == "Visible" then
+					if self._requestedVisible ~= v then
+						NodeRegistry.invalidateNavigation()
+					end
+					local previousRequestedVisible = self._requestedVisible
+					self._requestedVisible = v
+					local effectiveVisible = v == true and self._visibilityCulled ~= true
+					if self._eventVisible ~= effectiveVisible then
+						self._eventVisible = effectiveVisible
+						self._pendingLogicalVisible = v
+						self._instance.Visible = effectiveVisible
+					elseif previousRequestedVisible ~= v then
+						notifyLogicalVisibleChanged(self, v)
+					end
+				elseif propName == "Selectable" then
+					if self._instance.Selectable ~= v then
+						NodeRegistry.invalidateNavigation()
+					end
+					self._instance.Selectable = v
+					if not v and self._navigationOwner then
+						self._navigationOwner:_select(nil)
+					end
+				elseif propName == "Active" then
+					local active = v == true
+					if self._eventActive ~= active then
+						self._eventActive = active
+						adjustEventHitSubtreeCount(self, active and 1 or -1)
+					end
+					self._instance.Active = v
+				elseif propName == "ClipsDescendants" then
+					self._eventClipsDescendants = v == true
+					self._instance.ClipsDescendants = v
+				elseif propName == "Rotation" then
+					self._eventRotation = v
+					self._instance.Rotation = v
+				else
+					self._instance[propName] = v
+				end
+
+				if propName == "ZIndex" or propName == "LayoutOrder" then
+					self._normalizedGuiOrder = nil
+				end
 				return self
 			end
 		end
@@ -234,6 +345,15 @@ function Node:_resolveIndex(key, visited)
 	if prefix == "get" then
 		if self._metaReadable[propName] then
 			return function(self)
+				if propName == "Visible" then
+					return self._requestedVisible
+				end
+				if GUI_REFERENCE_PROPERTIES[propName] and self._guiReferenceNodes then
+					local node = self._guiReferenceNodes[propName]
+					if node and node._instance == self._instance[propName] then
+						return node
+					end
+				end
 				return self._instance[propName]
 			end
 		end
@@ -355,7 +475,7 @@ end
 
 function Node:getOrder()
 	local rblxInstance = self._instance
-	return rblxInstance:IsA("GuiObject") and rblxInstance.LayoutOrder or 0
+	return self._isGuiObject and rblxInstance.LayoutOrder or 0
 end
 
 function Node:addTag(tag: string)
@@ -624,6 +744,7 @@ function Node:getRenderList()
 end
 
 function Node:_trackTween(tween)
+	self._tweens[tween] = true
 	if not self._activeTweens then
 		self._activeTweens = {}
 	end
@@ -639,6 +760,9 @@ function Node:_trackTween(tween)
 end
 
 function Node:_untrackTween(tween)
+	if self._tweens then
+		self._tweens[tween] = nil
+	end
 	if not self._activeTweens then
 		return
 	end
@@ -667,7 +791,7 @@ function Node:resumeTween(tween)
 end
 
 function Node:stopTween(tween)
-	if self._tweens and self._tweens[tween] then
+	if self._tweens and (self._tweens[tween] or typeof(tween) == "table" and tween._node == self) then
 		tween:cancel()
 		self:_untrackTween(tween)
 		self._tweens[tween] = nil
@@ -733,6 +857,8 @@ function Node:parallel(...)
 end
 
 function Node:onActivated() end
+function Node:onNavigationSelected(_payload) end
+function Node:onNavigationDeselected(_payload) end
 function Node:onEnter() end
 function Node:onExit() end
 function Node:onEnterTransitionDidFinish() end
@@ -744,13 +870,21 @@ function Node:isDestroyed()
 end
 
 function Node:destroy()
+	if self._navigationOwner then
+		self._navigationOwner:_select(nil)
+	end
 	safeCall(self, "onDestroyed")
+	if self._cullConnections then
+		self:_onDestroyed()
+	end
 
 	self:stopAllTweens()
+	self:stopAllActions()
 	self:clearAllChildren()
 	self:removeFromParent()
 
 	NodeRegistry.unregister(self)
+	self._guiReferenceNodes = nil
 
 	table.clear(self._tags)
 	table.clear(self._attributes)
@@ -764,6 +898,21 @@ NodeTypes:init(function(className)
 	local instance = Instance.new(className)
 
 	self._instance = instance
+	self._isGuiObject = instance:IsA("GuiObject")
+	self._eventIsCanvasGroup = instance:IsA("CanvasGroup")
+	self._eventIsTextBox = instance:IsA("TextBox")
+	self._eventVisible = self._isGuiObject and instance.Visible or true
+	self._eventActive = self._isGuiObject and instance.Active or false
+	self._eventClipsDescendants = self._isGuiObject and instance.ClipsDescendants or false
+	self._eventRotation = self._isGuiObject and instance.Rotation or 0
+	self._eventAbsolutePosition = self._isGuiObject and instance.AbsolutePosition or Vector2.zero
+	self._eventAbsoluteSize = self._isGuiObject and instance.AbsoluteSize or Vector2.zero
+	self._eventHitSubtreeCount = self._eventActive and 1 or 0
+	self._requestedVisible = self._eventVisible
+	self._visibilityCulled = false
+	self._scrollVisibilityCulled = false
+	self._pendingInternalVisible = nil
+	self._pendingLogicalVisible = nil
 	self._parent = nil
 	self._id = nil
 	self._types = { "Node" }

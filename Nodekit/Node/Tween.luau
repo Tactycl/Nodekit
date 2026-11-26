@@ -1,6 +1,8 @@
 const TweenService = game:GetService("TweenService")
 const RunService = game:GetService("RunService")
 
+const Layers = require("./NodeTypes/Virtuals/Layers")
+
 local Tween = {}
 
 export type EasingStyle = Enum.EasingStyle | (alpha: number, easingDirection: Enum.EasingDirection) -> (number)
@@ -97,12 +99,12 @@ local function resolveRead(node, propName, kind)
 end
 
 local function fireCompleted(self)
-	if self._rec.cancelled then
-		return
-	end
 	local node = self._node
 	if node and node._untrackTween then
 		node:_untrackTween(self)
+	end
+	if self._rec.cancelled then
+		return
 	end
 	for _, cb in self._rec.completed do
 		task.spawn(cb)
@@ -162,7 +164,14 @@ function Tween:_setGoal(propName: string, value: number)
 		error(("Tween does not support type '%s' for '%s'"):format(vt, propName), 3)
 	end
 
-	self._goals[propName] = value
+	-- Virtuals write to the stroke/particle layers picked when the goal was added, a key per layer keeps them apart
+	local layers = if kind == "virtual" then Layers.capture(node, propName) else nil
+	self._goals[propName .. Layers.getSnapshotKey(layers)] = {
+		name = propName,
+		value = value,
+		layers = layers,
+	}
+
 	return self
 end
 
@@ -187,6 +196,10 @@ function Tween:cancel()
 		self._rec.conn:Disconnect()
 	end
 	self._rec.conn = nil
+	local node = self._node
+	if node and node._untrackTween then
+		node:_untrackTween(self)
+	end
 	return self
 end
 
@@ -207,7 +220,8 @@ function Tween:play()
 	end
 
 	local tracks = {}
-	for propName, target in self._goals do
+	for key, goal in self._goals do
+		local propName, target = goal.name, goal.value
 		local kind, setFn = resolveWrite(node, propName)
 		local from
 
@@ -218,7 +232,7 @@ function Tween:play()
 			if not getFn then
 				error(("Virtual property '%s' must have a getter to tween"):format(propName), 3)
 			end
-			from = getFn(node)
+			from = Layers.apply(node, goal.layers, getFn, node)
 		end
 
 		if typeof(from) ~= typeof(target) then
@@ -231,7 +245,9 @@ function Tween:play()
 		end
 
 		tracks[#tracks + 1] = {
-			name = propName,
+			name = key,
+			prop = propName,
+			layers = goal.layers,
 			kind = kind,
 			set = setFn,
 			from = from,
@@ -250,9 +266,9 @@ function Tween:play()
 	if self._time <= 0 then
 		for _, tr in tracks do
 			if tr.kind == "native" then
-				inst[tr.name] = tr.to
+				inst[tr.prop] = tr.to
 			else
-				tr.set(node, tr.to)
+				Layers.apply(node, tr.layers, tr.set, node, tr.to)
 			end
 		end
 		if self._rec.conn then
@@ -265,10 +281,7 @@ function Tween:play()
 
 	self._rec.conn = RunService.RenderStepped:Connect(function(dt)
 		if self._rec.cancelled then
-			if self._rec.conn then
-				self._rec.conn:Disconnect()
-			end
-			self._rec.conn = nil
+			self:cancel()
 			return
 		end
 
@@ -297,9 +310,9 @@ function Tween:play()
 		for _, tr in tracks do
 			local v = tr.lerp(tr.from, tr.to, eased)
 			if tr.kind == "native" then
-				inst[tr.name] = v
+				inst[tr.prop] = v
 			else
-				tr.set(node, v)
+				Layers.apply(node, tr.layers, tr.set, node, v)
 			end
 		end
 

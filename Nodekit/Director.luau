@@ -33,6 +33,15 @@ end
 
 local _instance
 
+-- A scene that left the stack is never shown again. Detaching alone would keep its nodes, Instances and
+-- connections alive for the whole session.
+local function discardScene(scene)
+	scene:removeFromParent()
+	if not scene:isDestroyed() then
+		scene:destroy()
+	end
+end
+
 local function finalizeTransition(self, incoming)
 	incoming:setSceneType(Scene.Type.DEFAULT)
 	enterTransitionDidFinishSubtree(incoming)
@@ -128,14 +137,6 @@ function Director:getAbsoluteWinSize()
 	return self:getWinSize() * self:getScale()
 end
 
-function Director:getCursorPosition()
-	return self.root:getCursorPosition()
-end
-
-function Director:getCursorPositionScaled()
-	return self.root:getCursorPositionScaled()
-end
-
 function Director:getGuiInset()
 	return GuiService:GetGuiInset()
 end
@@ -160,7 +161,7 @@ function Director:replaceScene(scene)
 	self.nextScene = scene
 
 	if outgoing then
-		outgoing:removeFromParent()
+		discardScene(outgoing)
 	end
 
 	self.sceneStack[#self.sceneStack] = scene
@@ -201,7 +202,7 @@ function Director:popScene()
 	self.nextScene = incoming
 
 	if outgoing then
-		outgoing:removeFromParent()
+		discardScene(outgoing)
 	end
 
 	self.runningScene = incoming
@@ -242,6 +243,9 @@ function Director:replaceSceneWithTransition(t, transitionScene, incoming)
 	self.sceneStack[#self.sceneStack] = incoming
 	self.runningScene = incoming
 
+	if type(transitionScene) == "table" and type(rawget(transitionScene, "_prepare")) == "function" then
+		transitionScene:_prepare(incoming)
+	end
 	self.froot:add(incoming, outgoing)
 
 	incoming:setSceneType(Scene.Type.TRANSITION)
@@ -254,7 +258,7 @@ function Director:replaceSceneWithTransition(t, transitionScene, incoming)
 		finished = true
 
 		outgoing:setSceneType(Scene.Type.DEFAULT)
-		outgoing:removeFromParent()
+		discardScene(outgoing)
 
 		finalizeTransition(self, incoming)
 	end
@@ -285,6 +289,9 @@ function Director:pushSceneWithTransition(t, transitionScene, incoming)
 	table.insert(self.sceneStack, incoming)
 	self.runningScene = incoming
 
+	if type(transitionScene) == "table" and type(rawget(transitionScene, "_prepare")) == "function" then
+		transitionScene:_prepare(incoming)
+	end
 	if outgoing then
 		self.froot:addChild(outgoing)
 	end
@@ -334,6 +341,9 @@ function Director:popSceneWithTransition(t, transitionScene)
 	outgoing:setSceneType(Scene.Type.TRANSITION)
 	exitTransitionDidStartSubtree(outgoing)
 
+	if type(transitionScene) == "table" and type(rawget(transitionScene, "_prepare")) == "function" then
+		transitionScene:_prepare(incoming)
+	end
 	self.froot:add(incoming, outgoing)
 
 	incoming:setSceneType(Scene.Type.TRANSITION)
@@ -349,7 +359,7 @@ function Director:popSceneWithTransition(t, transitionScene)
 		self.runningScene = incoming
 
 		outgoing:setSceneType(Scene.Type.DEFAULT)
-		outgoing:removeFromParent()
+		discardScene(outgoing)
 
 		finalizeTransition(self, incoming)
 	end

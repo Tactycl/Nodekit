@@ -1,39 +1,52 @@
-const safeCall = require("../../../util/safeCall")
+local function call(self, callbackName, payload)
+	local callback = self[callbackName]
+	if type(callback) == "function" then
+		callback(self, payload)
+	end
+end
 
 return function(self, event)
 	local t = event.type
 	local p = event.payload
-	local inst = self._instance
+	local isTextBox = self._eventIsTextBox == true
+	local input = p and p.input
+	local isNavigationPress = p and p.navigation == true and input and input.KeyCode == Enum.KeyCode.ButtonA
+
+	if t == "PointerCancelled" then
+		self._pressed = false
+		call(self, "onRelease", p)
+		return
+	end
 
 	if t == "PointerEnter" then
 		self._hovered = true
-		if inst and inst:IsA("TextBox") then
-			inst.Interactable = true
+		if isTextBox then
+			self._instance.Interactable = true
 		end
-		safeCall(self, "onMouseEnter", p)
+		call(self, "onMouseEnter", p)
 		return
 	end
 
 	if t == "PointerLeave" then
 		self._hovered = false
-		if inst and inst:IsA("TextBox") and not self:isFocused() then
-			inst.Interactable = false
+		if isTextBox and not self:isFocused() then
+			self._instance.Interactable = false
 		end
-		safeCall(self, "onMouseLeave", p)
+		call(self, "onMouseLeave", p)
 		return
 	end
 
 	if t == "PointerMoved" then
-		safeCall(self, "onMouseMoved", p)
+		call(self, "onMouseMoved", p)
 		return
 	end
 
 	if t == "PointerWheel" then
 		local d = p and p.delta or 0
 		if d > 0 then
-			safeCall(self, "onMouseWheelForward", p)
+			call(self, "onMouseWheelForward", p)
 		elseif d < 0 then
-			safeCall(self, "onMouseWheelBackward", p)
+			call(self, "onMouseWheelBackward", p)
 		end
 		return
 	end
@@ -44,13 +57,13 @@ return function(self, event)
 			return
 		end
 
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			if self._instance:IsA("TextBox") then
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch or isNavigationPress then
+			if isTextBox and not isNavigationPress then
 				self:captureFocus()
 			end
 
 			self._pressed = true
-			safeCall(self, "onPress", p)
+			call(self, "onPress", p)
 			event:consume()
 			return
 		end
@@ -63,9 +76,9 @@ return function(self, event)
 			return
 		end
 
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch or isNavigationPress then
 			self._pressed = false
-			safeCall(self, "onRelease", p)
+			call(self, "onRelease", p)
 			event:consume()
 			return
 		end
@@ -73,10 +86,10 @@ return function(self, event)
 	end
 
 	if t == "PointerClick" then
-		if self._instance:IsA("TextBox") then
+		if isTextBox then
 			self:captureFocus()
 		end
-		safeCall(self, "onClick", p)
+		call(self, "onClick", p)
 		event:consume()
 		return
 	end

@@ -8,6 +8,7 @@ const VirtualSizeConstraint = require("../Virtuals/SizeConstraint")
 const VirtualListLayout = require("../Virtuals/ListLayout")
 const VirtualGridLayout = require("../Virtuals/GridLayout")
 const VirtualStroke = require("../Virtuals/Stroke")
+const VirtualParticleEmitter = require("../Virtuals/ParticleEmitter")
 
 const onPointerEvent = require("../Funcs/onPointerEvent")
 
@@ -225,5 +226,8 @@ Frame.properties = {
 Frame.funcs = {
 	_onPointerEvent = onPointerEvent,
 }
+
+VirtualStroke.addTo(Frame)
+VirtualParticleEmitter.addTo(Frame)
 
 return Frame
